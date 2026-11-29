@@ -5,8 +5,8 @@ go 1.27.0
 require (
 	github.com/evanphx/json-patch/v5 v5.9.11
 	github.com/slok/kubewebhook/v2 v2.7.0
-	k8s.io/api v0.37.2
-	k8s.io/apimachinery v0.37.2
+	k8s.io/api v0.37.3
+	k8s.io/apimachinery v0.37.3
 )
 
 require (
