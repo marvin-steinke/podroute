@@ -9,7 +9,7 @@ by any amount, but automatic PodRoute versions increase only the patch number.
 | Workflow | Trigger | Behavior |
 | --- | --- | --- |
 | [CI](ci.yml) | Every PR to any branch; every push to `main` | Runs Go race tests, shell tests, lint, controller build, both runtime image builds, runtime smoke tests, isolated networking tests, release-policy tests, actionlint and Renovate config validation. |
-| [Renovate](renovate.yml) | Weekly on Sunday at 00:00 UTC; manual dispatch | Runs self-hosted Renovate with a repository-scoped GitHub App installation token and uses GitHub to create commits as the app. |
+| [Renovate](renovate.yml) | Sunday and Wednesday at 00:00 UTC; manual dispatch | Runs self-hosted Renovate with a repository-scoped GitHub App installation token and uses GitHub to create commits as the app. |
 | [Automatic Patch Tag](auto-tag.yml) | Completion of successful push CI on `main` | Validates the run and bot merge through GitHub APIs, checks unreleased history, creates an immutable patch tag and dispatches Release. PR CI never grants this authority. |
 | [Release](release.yml) | Pushed `v*` tag or dispatch with an existing stable tag | Validates the tag, checks out its exact commit, reruns tests and builds, publishes both tested images, then creates a GitHub Release with commit and image digests. |
 
