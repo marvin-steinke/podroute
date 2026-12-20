@@ -9,7 +9,7 @@ by any amount, but automatic PodRoute versions increase only the patch number.
 | Workflow | Trigger | Behavior |
 | --- | --- | --- |
 | [CI](ci.yml) | Every PR to any branch; every push to `main` | Runs Go race tests, shell tests, lint, controller build, both runtime image builds, runtime smoke tests, isolated networking tests, release-policy tests, actionlint and Renovate config validation. |
-| [Renovate](renovate.yml) | Sunday and Wednesday at 00:00 UTC; manual dispatch | Runs self-hosted Renovate with a repository-scoped GitHub App installation token and uses GitHub to create commits as the app. |
+| [Renovate](renovate.yml) | Sunday and Wednesday at 00:00 UTC; manual dispatch; successful CI on a Renovate PR | Runs self-hosted Renovate with a repository-scoped GitHub App installation token and uses GitHub to create commits as the app. |
 | [Automatic Patch Tag](auto-tag.yml) | Completion of successful push CI on `main` | Validates the run and bot merge through GitHub APIs, checks unreleased history, creates an immutable patch tag and dispatches Release. PR CI never grants this authority. |
 | [Release](release.yml) | Pushed `v*` tag or dispatch with an existing stable tag | Validates the tag, checks out its exact commit, reruns tests and builds, publishes both tested images, then creates a GitHub Release with commit and image digests. |
 
@@ -32,9 +32,19 @@ rerunning the affected workflow.
 [Renovate configuration](../renovate.json) enables squash automerge for all
 dependency update types on `main`, including major updates and action pins.
 Renovate must see passing checks and rebase behind branches before merging.
-Major updates do not need Dependency Dashboard approval. It uses its own merge
-API (`platformAutomerge: false`), so merging may wait for Renovate's next run;
-GitHub's separate "Allow auto-merge" setting is not required.
+Major updates do not need Dependency Dashboard approval. Renovate uses its own
+merge API (`platformAutomerge: false`); GitHub's separate "Allow auto-merge"
+setting is not required. After CI passes, a read-only job verifies that CI Gate
+passed for the current head of an open, same-repository PR from the configured
+App to `main`. Only then can the CI-triggered Renovate job get an App token. Both
+jobs check out `main`, not the PR.
+
+After a merge, Renovate rebases other PRs as needed. Their fresh CI passes
+trigger another merge attempt without waiting for the schedule. Failed or stale
+CI does not trigger a merge attempt. Renovate runs serially, with at most one
+pending job: extra triggers can replace the pending job because each run scans
+the whole repository. Releases still require separate successful push CI on
+`main`.
 
 Automatic releases require all of these conditions:
 

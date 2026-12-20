@@ -57,8 +57,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Test release policy
-        run: node --test .github/scripts/release.test.cjs
+      - name: Test release and Renovate automation
+        run: node --test .github/scripts/release.test.cjs .github/scripts/renovate.test.cjs
       - name: Validate workflows
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12

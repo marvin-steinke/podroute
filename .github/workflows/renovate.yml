@@ -4,17 +4,62 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '0 0 * * 0,3'
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: ['renovate/**']
 
 permissions:
   contents: read
 
 jobs:
+  verify-pr-ci:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      eligible: ${{ steps.verify.outputs.eligible }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Verify successful CI for the current Renovate PR
+        id: verify
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RENOVATE_APP_SLUG: ${{ vars.RENOVATE_APP_SLUG }}
+        with:
+          retries: 2
+          script: |
+            const { shouldRunRenovate } = require('./.github/scripts/renovate.cjs');
+            const eligible = await shouldRunRenovate({ github, context, appSlug: process.env.RENOVATE_APP_SLUG });
+            core.setOutput('eligible', eligible);
+            if (!eligible) core.info('Skipping: CI is not for the current head of an eligible Renovate PR.');
+
   renovate:
+    needs: verify-pr-ci
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'workflow_run' ||
+      (needs.verify-pr-ci.result == 'success' && needs.verify-pr-ci.outputs.eligible == 'true'))
+    concurrency:
+      group: renovate
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
         with:
+          ref: main
           persist-credentials: false
       - name: Create Renovate App token
         id: app-token
