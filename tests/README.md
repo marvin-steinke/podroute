@@ -44,7 +44,7 @@ do not satisfy it. Repository protection must require this check.
 Run the release-helper tests locally with Node.js 22+ and jq:
 
 ```sh
-node --test .github/scripts/release.test.cjs
+node --test .github/scripts/release.test.cjs .github/scripts/renovate.test.cjs
 ```
 
 These tests use temporary Git repositories and mocked GitHub, registry and Docker
