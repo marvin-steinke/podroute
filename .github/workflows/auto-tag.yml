@@ -33,7 +33,9 @@ jobs:
           persist-credentials: false
       - name: Allocate tag and request release
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RENOVATE_APP_SLUG: ${{ vars.RENOVATE_APP_SLUG }}
         with:
           script: |
             const { autoTag } = require('./.github/scripts/release.cjs');
-            await autoTag({ github, context, core });
+            await autoTag({ github, context, core, appSlug: process.env.RENOVATE_APP_SLUG });

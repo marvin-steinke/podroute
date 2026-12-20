@@ -32,6 +32,8 @@ test('bootstrap, patch increments and manual version baselines', () => {
 
 const repository = 'owner/podroute';
 const sha = 'merged-sha';
+const appSlug = 'podroute-renovate';
+const bot = `${appSlug}[bot]`;
 const run = {
   event: 'push', status: 'completed', conclusion: 'success', head_branch: 'main',
   head_repository: { full_name: repository }, path: '.github/workflows/ci.yml',
@@ -51,24 +53,26 @@ test('only successful trusted main push CI is eligible', () => {
 
 const pull = {
   number: 10, merged: true, base: { ref: 'main', repo: { full_name: repository } },
-  head: { repo: { full_name: repository } }, user: { login: 'renovate[bot]' },
-  merged_by: { login: 'renovate[bot]' }, merge_commit_sha: sha, commits: 1,
+  head: { repo: { full_name: repository } }, user: { login: bot },
+  merged_by: { login: bot }, merge_commit_sha: sha, commits: 1,
 };
-const commits = [{ author: { login: 'renovate[bot]' } }];
+const commits = [{ author: { login: bot } }];
 
 test('PR author, merger, every commit author and exact merge must match', () => {
-  assert.equal(renovateMerge(pull, commits, sha, repository), true);
+  assert.equal(renovateMerge(pull, commits, sha, repository, bot), true);
+  assert.equal(renovateMerge(pull, commits, sha, repository, 'another-app[bot]'), false);
   for (const patch of [
     { merged: false }, { user: { login: 'human' } }, { merged_by: { login: 'human' } },
     { merged_by: null }, { merge_commit_sha: 'other' }, { commits: 2 },
     { base: { ref: 'develop', repo: { full_name: repository } } },
     { base: { ref: 'main', repo: { full_name: 'other/repo' } } },
     { head: { repo: { full_name: 'fork/podroute' } } },
-  ]) assert.equal(renovateMerge({ ...pull, ...patch }, commits, sha, repository), false);
-  assert.equal(renovateMerge(pull, [], sha, repository), false);
-  assert.equal(renovateMerge(pull, [{ author: null }], sha, repository), false);
-  assert.equal(renovateMerge(pull, [{ author: { login: 'human' } }], sha, repository), false);
-  assert.equal(renovateMerge({ ...pull, commits: 2 }, [...commits, { author: { login: 'human' } }], sha, repository), false);
+  ]) assert.equal(renovateMerge({ ...pull, ...patch }, commits, sha, repository, bot), false);
+  assert.equal(renovateMerge(pull, [], sha, repository, bot), false);
+  for (const author of [null, { login: 'human' }, { login: 'renovate-bot' }]) {
+    assert.equal(renovateMerge(pull, [{ author }], sha, repository, bot), false);
+  }
+  assert.equal(renovateMerge({ ...pull, commits: 2 }, [...commits, { author: { login: 'human' } }], sha, repository, bot), false);
 });
 
 test('lightweight and nested annotated tags resolve to commits only', async () => {
@@ -125,7 +129,7 @@ function fixture(testContext, history = ['base', 'bot-first'], initialTags = ['v
     pulls: {
       get: async ({ pull_number }) => ({ data: {
         ...pull, number: pull_number, merge_commit_sha: shas[pull_number],
-        merged_by: { login: history[pull_number].startsWith('bot-') ? 'renovate[bot]' : 'human' },
+        merged_by: { login: history[pull_number].startsWith('bot-') ? bot : 'human' },
       } }),
       listCommits: () => {},
     },
@@ -147,7 +151,7 @@ function fixture(testContext, history = ['base', 'bot-first'], initialTags = ['v
     summary: { addRaw: () => ({ write: async () => {} }) },
   };
   const context = { repo: { owner: 'owner', repo: 'podroute' }, payload: { workflow_run: { id: 1 } } };
-  return { github, core, context, tags, shas, dispatches, created, messages, currentRun, git };
+  return { github, core, context, appSlug, tags, shas, dispatches, created, messages, currentRun, git };
 }
 
 test('allocator creates one patch and reruns reuse its tag', async testContext => {
@@ -158,6 +162,17 @@ test('allocator creates one patch and reruns reuse its tag', async testContext =
   assert.equal(state.dispatches.length, 2);
   assert.equal(state.dispatches[0].inputs.tag, 'v1.0.1');
   assert.equal(state.dispatches[0].ref, 'main');
+});
+
+test('allocator never tags without a matching, configured Renovate App', async testContext => {
+  const state = fixture(testContext);
+  for (const appSlug of [undefined, '', 'podroute-renovate[bot]']) {
+    await assert.rejects(autoTag({ ...state, appSlug }), /RENOVATE_APP_SLUG/);
+  }
+  await autoTag({ ...state, appSlug: 'another-app' });
+  assert.match(state.messages.at(-1), /not a Renovate-only bot merge/);
+  assert.deepEqual(state.created, []);
+  assert.deepEqual(state.dispatches, []);
 });
 
 test('allocator bootstraps v1.0.0 only after an eligible bot merge', async testContext => {
