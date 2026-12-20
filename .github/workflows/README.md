@@ -9,7 +9,7 @@ by any amount, but automatic PodRoute versions increase only the patch number.
 | Workflow | Trigger | Behavior |
 | --- | --- | --- |
 | [CI](ci.yml) | Every PR to any branch; every push to `main` | Runs Go race tests, shell tests, lint, controller build, both runtime image builds, runtime smoke tests, isolated networking tests, release-policy tests, actionlint and Renovate config validation. |
-| [Renovate](renovate.yml) | Weekly on Sunday at 00:00 UTC; manual dispatch | Runs self-hosted Renovate against this repository using its configured token. |
+| [Renovate](renovate.yml) | Weekly on Sunday at 00:00 UTC; manual dispatch | Runs self-hosted Renovate with a repository-scoped GitHub App installation token and uses GitHub to create commits as the app. |
 | [Automatic Patch Tag](auto-tag.yml) | Completion of successful push CI on `main` | Validates the run and bot merge through GitHub APIs, checks unreleased history, creates an immutable patch tag and dispatches Release. PR CI never grants this authority. |
 | [Release](release.yml) | Pushed `v*` tag or dispatch with an existing stable tag | Validates the tag, checks out its exact commit, reruns tests and builds, publishes both tested images, then creates a GitHub Release with commit and image digests. |
 
@@ -39,7 +39,8 @@ GitHub's separate "Allow auto-merge" setting is not required.
 Automatic releases require all of these conditions:
 
 - The exact merge commit passed push CI on `main`, including `CI Gate`.
-- The associated PR author and the account that merged it are both `renovate[bot]`.
+- The associated PR author and the account that merged it both match
+  `<RENOVATE_APP_SLUG>[bot]`.
 - Every source PR commit resolves through GitHub to the same bot author.
 - The PR belongs to this repository and targets `main`; identity or attribution
   missing from the API fails closed.
@@ -83,10 +84,14 @@ The release notes include immutable `@sha256:...` references for both images.
 
 Workflow files do not configure server-side protection. An administrator must:
 
-1. Enable GitHub Actions and allow the actions used by the workflows. Configure
-   the `RENOVATE_TOKEN` repository secret with credentials that can manage
-   dependency updates and pull requests, merge PRs, and update workflow files.
-   Automatic releases additionally require the Renovate identity described above.
+1. Enable GitHub Actions and allow the actions used by the workflows. Register
+   a dedicated private GitHub App and install it on this repository only. Grant
+   it **Contents**, **Issues**, **Pull requests** and **Workflows** read/write,
+   and **Checks** and **Commit statuses** read access. Set the repository
+   variables `RENOVATE_APP_CLIENT_ID` (the App's client ID) and
+   `RENOVATE_APP_SLUG` (its URL slug without `[bot]`). Generate a private key
+   and save its PEM as the `RENOVATE_APP_PRIVATE_KEY` repository secret.
+   The workflows no longer use the `RENOVATE_TOKEN` personal token.
 2. Enable squash merges. Protect `main`: require PRs and the GitHub Actions check
    **CI Gate**, require branches to be up to date before merging, and prohibit
    force pushes/deletion. Let the first CI run register the check if necessary.
@@ -104,6 +109,13 @@ Workflow files do not configure server-side protection. An administrator must:
    named `podroute-controller` and `podroute-gateway`. New packages use the OCI
    source label for repository linkage. Check package visibility explicitly:
    GHCR packages may initially be private even for public repositories.
+
+When switching from a personal token, close outstanding Renovate PRs and remove
+their old branches so new PRs and commits are attributed to the App. After
+merging the workflow migration and passing CI, create a manual stable tag on
+that commit to cover the migration itself and any other unreleased changes.
+Then dispatch Renovate and verify that the new PR, commits, and eventual merge
+all resolve to the App's bot account.
 
 GitHub suppresses follow-on tag-push workflows for tags
 created with `GITHUB_TOKEN`. Therefore the allocator explicitly invokes

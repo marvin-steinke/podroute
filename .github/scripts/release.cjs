@@ -1,7 +1,6 @@
 const { execFileSync } = require('node:child_process');
 
 const stableVersion = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-const bot = 'renovate[bot]';
 
 function parseVersion(tag) {
   const match = stableVersion.exec(tag);
@@ -31,7 +30,7 @@ function successfulMainCI(run, repository) {
     run.path === '.github/workflows/ci.yml';
 }
 
-function renovateMerge(pull, commits, sha, repository) {
+function renovateMerge(pull, commits, sha, repository, bot) {
   return pull.merged === true && pull.base?.ref === 'main' &&
     pull.base?.repo?.full_name === repository && pull.head?.repo?.full_name === repository &&
     pull.user?.login === bot && pull.merged_by?.login === bot && pull.merge_commit_sha === sha &&
@@ -61,7 +60,7 @@ async function listStableTags(github, repo) {
   return tags.sort((left, right) => compareVersions(left.name, right.name));
 }
 
-async function eligibleCommit(github, repo, sha) {
+async function eligibleCommit(github, repo, sha, bot) {
   const associated = await github.paginate(github.rest.repos.listPullRequestsAssociatedWithCommit, {
     ...repo, commit_sha: sha, per_page: 100,
   });
@@ -71,7 +70,7 @@ async function eligibleCommit(github, repo, sha) {
   const commits = await github.paginate(github.rest.pulls.listCommits, {
     ...repo, pull_number: pull.number, per_page: 100,
   });
-  return renovateMerge(pull, commits, sha, `${repo.owner}/${repo.repo}`);
+  return renovateMerge(pull, commits, sha, `${repo.owner}/${repo.repo}`, bot);
 }
 
 async function botOnlyHistory(shas, eligible) {
@@ -95,7 +94,11 @@ function isAncestor(ancestor, descendant) {
   }
 }
 
-async function autoTag({ github, context, core }) {
+async function autoTag({ github, context, core, appSlug }) {
+  if (!appSlug || !/^[a-z0-9][a-z0-9-]*$/.test(appSlug)) {
+    throw new Error('Set RENOVATE_APP_SLUG to the installed Renovate GitHub App slug without [bot]');
+  }
+  const bot = `${appSlug}[bot]`;
   const repo = context.repo;
   const repository = `${repo.owner}/${repo.repo}`;
   const { data: run } = await github.rest.actions.getWorkflowRun({
@@ -114,7 +117,7 @@ async function autoTag({ github, context, core }) {
     await core.summary.addRaw(message).write();
   };
   if (!isAncestor(sha, 'origin/main')) throw new Error('Candidate is not on main');
-  if (!await eligibleCommit(github, repo, sha)) {
+  if (!await eligibleCommit(github, repo, sha, bot)) {
     await report('No automatic release: this commit is not a Renovate-only bot merge.');
     return;
   }
@@ -136,7 +139,7 @@ async function autoTag({ github, context, core }) {
         const history = git('rev-list', '--first-parent', '--reverse', `${latest.sha}..${sha}`).split('\n').filter(Boolean);
         const firstParent = git('rev-list', '--first-parent', sha).split('\n');
         if (!firstParent.includes(latest.sha)) throw new Error('Baseline is not on main first-parent history');
-        const blocked = await botOnlyHistory(history, commit => eligibleCommit(github, repo, commit));
+        const blocked = await botOnlyHistory(history, commit => eligibleCommit(github, repo, commit, bot));
         if (blocked) {
           await report(`Automatic release paused: unreleased human or unattributed change ${blocked}. Create a manual release tag first.`);
           return;
