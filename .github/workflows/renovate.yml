@@ -83,7 +83,7 @@ jobs:
             exit 1
           fi
       - name: Self-hosted Renovate
-        uses: renovatebot/github-action@v48.0.3
+        uses: renovatebot/github-action@v48.0.4
         env:
           RENOVATE_PLATFORM: github
           RENOVATE_PLATFORM_COMMIT: enabled
